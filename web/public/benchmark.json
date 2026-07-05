@@ -1,0 +1,10 @@
+{
+  "images": 20.0,
+  "size_fp32_mb": 13.992,
+  "size_int8_mb": 3.896,
+  "size_reduction_x": 3.59,
+  "top1_agreement": 0.9,
+  "top5_agreement": 0.92,
+  "latency_fp32_ms": 3.94,
+  "latency_int8_ms": 1.83
+}
