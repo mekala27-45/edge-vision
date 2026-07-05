@@ -4,7 +4,7 @@
 
 **Real ImageNet classification running 100% in your browser — no server, no API, no GPU. A MobileNetV2 quantized to INT8 and executed client-side via ONNX Runtime Web (WASM).**
 
-[![CI](https://github.com/USER/edge-vision/actions/workflows/ci.yml/badge.svg)](https://github.com/USER/edge-vision/actions/workflows/ci.yml)
+[![CI](https://github.com/mekala27-45/edge-vision/actions/workflows/ci.yml/badge.svg)](https://github.com/mekala27-45/edge-vision/actions/workflows/ci.yml)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6.svg)](https://www.typescriptlang.org/)
 [![Vite](https://img.shields.io/badge/Vite-5-646cff.svg)](https://vitejs.dev/)
