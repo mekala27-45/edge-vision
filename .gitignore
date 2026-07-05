@@ -1,0 +1,30 @@
+# Python (model/)
+model/build/
+**/__pycache__/
+*.py[cod]
+**/*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node (web/)
+web/node_modules/
+web/dist/
+web/.vite/
+
+# Generated reports
+reports/
+
+# The committed web assets (int8 model + labels) live in web/public/ and are
+# NOT ignored — they're what the deployed static site serves.
+
+# OS / editor / env
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.env
