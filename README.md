@@ -10,6 +10,8 @@
 [![Vite](https://img.shields.io/badge/Vite-5-646cff.svg)](https://vitejs.dev/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
+### ▶️ [**Live demo — classify an image in your browser**](https://mekala27-45.github.io/edge-vision/)
+
 </div>
 
 > **The wow:** upload a photo and a 1000-class ImageNet model classifies it **entirely on your device** — the image never leaves the browser. The model is quantized from 14 MB to **3.9 MB** so it loads instantly, and the quantization is done the *right* way (static, per-channel, calibrated) with **measured** before/after numbers.
@@ -94,8 +96,9 @@ PyTorch · torchvision · ONNX · ONNX Runtime (quantization) · React 18 · Typ
 
 ## Live demo
 
-The static build runs anywhere. Deploy `web/dist` to Vercel or GitHub Pages for a
-public URL — one command once a host token is configured (see the release checklist).
+**▶️ https://mekala27-45.github.io/edge-vision/** — deployed to GitHub Pages via the
+[`deploy-pages.yml`](.github/workflows/deploy-pages.yml) workflow. Everything runs
+client-side; there is no backend. Works on desktop and mobile.
 
 ## Attribution & license
 
