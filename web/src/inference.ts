@@ -9,12 +9,6 @@ ort.env.wasm.numThreads = 1;
 const SIZE = 224;
 const MEAN = [0.485, 0.456, 0.406];
 const STD = [0.229, 0.224, 0.225];
-export interface Prediction {
-  label: string;
-  prob: number;
-  index: number;
-}
-
 export interface Benchmark {
   size_fp32_mb: number;
   size_int8_mb: number;
@@ -55,8 +49,7 @@ function softmax(xs: Float32Array): number[] {
 export async function classify(
   input: Float32Array,
   labels: string[],
-  topK = 5,
-): Promise<{ predictions: Prediction[]; latencyMs: number; probabilities: number[] }> {
+): Promise<{ latencyMs: number; probabilities: number[] }> {
   if (!session) throw new Error("Model not loaded");
   const tensor = new ort.Tensor("float32", input, [1, 3, SIZE, SIZE]);
   const start = performance.now();
@@ -67,10 +60,5 @@ export async function classify(
   if (logits.length !== 1000 || logits.length !== labels.length || !logits.every(Number.isFinite)) {
     throw new Error("Expected one finite output per ImageNet class.");
   }
-  const probs = softmax(logits);
-  const predictions = probs
-    .map((prob, index) => ({ prob, index, label: labels[index] ?? String(index) }))
-    .sort((a, b) => b.prob - a.prob)
-    .slice(0, topK);
-  return { predictions, latencyMs, probabilities: probs };
+  return { latencyMs, probabilities: softmax(logits) };
 }

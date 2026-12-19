@@ -121,55 +121,67 @@ export default function App() {
   return (
     <main>
       <header className="mast">
-        <div className="brand">
-          <span aria-hidden className="icon"></span>EdgeVision
-        </div>
-        <a href="https://github.com/mekala27-45/edge-vision">
-          View source <span aria-hidden>↗</span>
-        </a>
-      </header>
-      <div className="intro">
-        <div className="kicker">
-          <span className="dot" /> MobileNetV2 · INT8 · On device
-        </div>
-        <h1>Same image, same prediction?</h1>
-        <p>
-          See what happens to a classifier’s first choice when the light, color or detail changes.
-        </p>
-      </div>
-      <nav aria-label="Image source">
-        {samples.map((s) => (
-          <button
-            key={s.id}
-            data-sample={s.id}
-            aria-pressed={s.id === active}
-            onClick={() => run(s.id)}
+        <h1>
+          <svg
+            aria-hidden="true"
+            width="32"
+            height="32"
+            viewBox="0 0 32 32"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.8"
           >
-            <img src={"./samples/" + s.id + ".png"} alt="" width="28" height="28" />
-            {s.name}
+            {[0, 60, 120, 180, 240, 300].map((turn) => (
+              <path key={turn} d="M 7 6 H 16 L 22 16" transform={"rotate(" + turn + " 16 16)"} />
+            ))}
+          </svg>{" "}
+          EdgeVision
+        </h1>
+        <span className="eyebrow">MobileNetV2 &nbsp; / &nbsp; INT8</span>
+        <a href="https://github.com/mekala27-45/edge-vision">Source ↗</a>
+      </header>
+      <div className="tools">
+        <div>
+          <h2>
+            Same photo, <em>different prediction?</em>
+          </h2>
+          <p>Pick a frame, then drag across the photo to compare.</p>
+        </div>
+        <nav aria-label="Image source">
+          {samples.map((s) => (
+            <button
+              key={s.id}
+              data-sample={s.id}
+              aria-pressed={s.id === active}
+              onClick={() => run(s.id)}
+            >
+              <img src={"./samples/" + s.id + ".png"} alt="" width="28" height="28" />
+              {s.name}
+            </button>
+          ))}
+          <button className="upload" onClick={() => file.current?.click()}>
+            Choose image
           </button>
-        ))}
-        <button className="upload" onClick={() => file.current?.click()}>
-          Choose image
-        </button>
-        <input
-          type="file"
-          hidden
-          ref={file}
-          accept="image/png,image/jpeg,image/webp,image/avif"
-          onChange={(e) => {
-            const selected = e.target.files?.[0];
-            e.target.value = "";
-            if (selected) void run("local", selected);
-          }}
-        />
-        <button className="plain" onClick={() => run("random")}>
-          Random from Picsum ↗
-        </button>
-      </nav>
-      <p className="note privacy">
-        Your image stays in this tab. The random option requests a photo from Picsum.
-      </p>
+          <input
+            type="file"
+            hidden
+            ref={file}
+            accept="image/png,image/jpeg,image/webp,image/avif"
+            onChange={(e) => {
+              const selected = e.target.files?.[0];
+              e.target.value = "";
+              if (selected) void run("local", selected);
+            }}
+          />
+          <button
+            className="plain"
+            title="Load a random photo from Picsum"
+            onClick={() => run("random")}
+          >
+            Picsum ↗
+          </button>
+        </nav>
+      </div>
       {!result && !error && (
         <div className="waiting" role="status">
           <strong>
@@ -197,6 +209,10 @@ export default function App() {
         </div>
       )}
       {result && <Results {...result} />}
+      <p className="privacy">
+        Your image stays on this device. Picsum loads a random photo online. Exports include scores
+        and labels and omit the image and filename.
+      </p>
       <details className="methods">
         <summary>Model, measurements and limits</summary>
         <p>
@@ -245,136 +261,155 @@ function Results({ pixels, report }: Outcome) {
   }, [report]);
   const row = changes[selected];
   const variant = variants[selected + 1];
-  const delta = 100 * (row.currentProbability - row.referenceProbability);
+  const [split, setSplit] = useState(48);
+  const [showBase, setShowBase] = useState(false);
+  const film = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const strip = film.current;
+    const active = strip?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!strip || !active) return;
+    strip.scrollLeft = active.offsetLeft + (active.offsetWidth - strip.clientWidth) / 2;
+  }, [selected]);
+  const scores = showBase ? reference : row;
+  const step = (offset: number) => select((i) => (i + offset + changes.length) % changes.length);
   return (
     <div data-complete={report.sample}>
-      <div className="scoreboard" role="status">
-        <div>
-          <strong>{summary.retained} / 8</strong>Same top label
-        </div>
-        <div>
-          <strong>{summary.top5Survived} / 8</strong>Original label in top five
-        </div>
-        <div>
-          <strong>
-            {fixed(summary.meanDivergence)} <small>bits</small>
-          </strong>
-          Mean distribution shift
-        </div>
-        {download && (
-          <a download="edgevision.json" href={download}>
-            Export JSON ↓
-          </a>
-        )}
-      </div>
-      <section className="pair" aria-label="Image comparison">
-        <Panel pixels={pixels} trial={reference} caption="Original" />
-        <Panel pixels={pixels} trial={row} caption={variant.label} />
-      </section>
-      <div className="detail" aria-live="polite">
-        <div>
-          <strong>{variant.label}</strong>
-          <p>{variant.detail}</p>
-        </div>
-        <div>
-          <strong>
-            {reference.label}{" "}
-            {row.retained ? "stayed at #1" : "moved from #1 to #" + row.referenceRank}
-          </strong>
-          <p>
-            {percent(row.referenceProbability)} to {percent(row.currentProbability)} (
-            {delta > 0 ? "+" : ""}
-            {delta.toFixed(1)} percentage points). {row.top5Overlap} of 5 labels overlap.
+      <div className="bench">
+        <section className="viewer" aria-label="Image comparison">
+          <div className="mat">
+            <div className="reveal" data-selected={row.id}>
+              <Frame id={row.id} pixels={pixels} caption={variant.label} />
+              <div className="under" style={{ clipPath: "inset(0 " + (100 - split) + "% 0 0)" }}>
+                <Frame id="original" pixels={pixels} caption="Original" />
+              </div>
+              <div className="caption">
+                <span>Original</span>
+                <span>{variant.label}</span>
+              </div>
+              <i className="line" aria-hidden style={{ left: split + "%" }}>
+                <b>‹ ›</b>
+              </i>
+              <input
+                aria-label="Reveal original photo"
+                type="range"
+                min="0"
+                max="100"
+                value={split}
+                aria-valuetext={split + "% original"}
+                onChange={(e) => setSplit(Number(e.target.value))}
+              />
+            </div>
+          </div>
+          <div className="transport">
+            <button aria-label="Previous change" onClick={() => step(-1)}>
+              ←
+            </button>
+            <span>0{selected + 1} / 08</span>
+            <button aria-label="Next change" onClick={() => step(1)}>
+              →
+            </button>
+            <button onClick={() => setSplit(50)}>Recenter</button>
+          </div>
+          <div className="film" ref={film} aria-label="Eight image changes" role="group">
+            {changes.map((item, i) => (
+              <button
+                key={item.id}
+                data-variant={item.id}
+                aria-pressed={selected === i}
+                onClick={() => select(i)}
+              >
+                <Frame id={item.id} pixels={pixels} />
+                <span>{variants[i + 1].label}</span>
+                <span className={item.retained ? "same" : "changed"}>
+                  {item.retained ? "Held" : "Changed"}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+        <section className="inspect" aria-label="Prediction details">
+          <div className="summary" aria-live="polite">
+            <div className="eyebrow">
+              {variant.label} · {row.retained ? "Same label" : "New label"}
+            </div>
+            <h3 data-prediction={row.winner}>{row.label}</h3>
+            <p>{variant.detail}</p>
+            <p className="reading">
+              <strong>{reference.label}</strong>{" "}
+              {row.retained ? "stayed at #1" : "dropped to #" + row.referenceRank}. Its score went
+              from <strong>{percent(row.referenceProbability)}</strong> to{" "}
+              <strong>{percent(row.currentProbability)}</strong>.
+            </p>
+          </div>
+          <div className="switch" role="group" aria-label="Show top five for">
+            <button aria-pressed={!showBase} onClick={() => setShowBase(false)}>
+              Changed image
+            </button>
+            <button aria-pressed={showBase} onClick={() => setShowBase(true)}>
+              Original
+            </button>
+            <small>{scores.latencyMs.toFixed(1)} ms</small>
+          </div>
+          <ol aria-label={showBase ? "Original top five" : "Changed image top five"}>
+            {scores.top5.map((p) => (
+              <li key={p.index}>
+                <div>
+                  <span>{p.label}</span>
+                  <span>{percent(p.score)}</span>
+                </div>
+                <div className="track">
+                  <i style={{ width: 100 * p.score + "%" }} />
+                </div>
+              </li>
+            ))}
+          </ol>
+          <p className="pair-note">
+            {row.top5Overlap} of 5 labels overlap · {fixed(row.divergence)} bits of shift
           </p>
-        </div>
+          <div className="roll">
+            <div className="eyebrow">All eight changes</div>
+            <p>
+              <strong>{summary.retained} of 8</strong> kept the first label. It stayed in the top
+              five in <strong>{summary.top5Survived} of 8</strong>.
+            </p>
+            <p>Mean shift across 1,000 classes · {fixed(summary.meanDivergence)} bits</p>
+            {download && (
+              <a download="edgevision.json" href={download}>
+                Export scores ↓
+              </a>
+            )}
+          </div>
+        </section>
       </div>
-      <section aria-labelledby="test-heading" className="experiments">
-        <h2 id="test-heading">Which change mattered?</h2>
-        <p>Choose a row to compare the images above. The largest distribution shift opens first.</p>
-        <div className="labels trial">
-          <span>Change</span>
-          <span>Top label</span>
-          <span>Original rank</span>
-          <span>Shift in bits</span>
-        </div>
-        {changes.map((item, i) => (
-          <button
-            data-variant={item.id}
-            className="trial"
-            key={item.id}
-            aria-pressed={i === selected}
-            onClick={() => select(i)}
-          >
-            <strong>{variants[i + 1].label}</strong>
-            <span>{item.label}</span>
-            <span className={item.retained ? "held" : "flipped"}>
-              <span className="sr">Original rank </span>#{item.referenceRank} ·{" "}
-              {item.retained ? "Held" : "Changed"}
-            </span>
-            <span className="meter">
-              <span className="sr">Divergence in bits </span>
-              {fixed(item.divergence)}
-              <span className="track">
-                <i style={{ width: percentBar(item.divergence) }} />
-              </span>
-            </span>
-          </button>
-        ))}
-      </section>
-      <p className="note">
-        The JSON contains predicted labels, scores and timings. It excludes the image and filename.
-      </p>
     </div>
   );
 }
 
-const percentBar = (p: number) => 100 * p + "%";
-
-function Panel({
+function Frame({
   pixels,
-  trial,
+  id,
   caption,
 }: {
   pixels: Uint8ClampedArray;
-  trial: Report["reference"];
-  caption: string;
+  id: string;
+  caption?: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const ctx = canvas.current?.getContext("2d");
     if (!ctx) return;
     const frame = ctx.createImageData(224, 224);
-    frame.data.set(perturb(pixels, trial.id));
+    frame.data.set(perturb(pixels, id));
     ctx.putImageData(frame, 0, 0);
-  }, [pixels, trial.id]);
+  }, [pixels, id]);
   return (
-    <article>
-      <div className="panel-head">
-        <h2>{caption}</h2>
-        <span>{trial.latencyMs.toFixed(1)} ms</span>
-      </div>
-      <div className="image-grid">
-        <canvas
-          width="224"
-          height="224"
-          ref={canvas}
-          role="img"
-          aria-label={caption + " model input"}
-        />
-        <ol>
-          {trial.top5.map((p, i) => (
-            <li key={p.index} className={i === 0 ? "winner" : ""}>
-              <div>
-                <span>{p.label}</span>
-                <span>{percent(p.score)}</span>
-              </div>
-              <span className="track">
-                <i style={{ width: percentBar(p.score) }} />
-              </span>
-            </li>
-          ))}
-        </ol>
-      </div>
-    </article>
+    <canvas
+      width={224}
+      height={224}
+      ref={canvas}
+      role={caption ? "img" : undefined}
+      aria-label={caption}
+      aria-hidden={!caption}
+    />
   );
 }

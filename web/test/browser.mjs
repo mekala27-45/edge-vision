@@ -81,14 +81,44 @@ async function smoke() {
     };
   }
   const cat = await readRun("chelsea");
-  const block = () => find('[data-variant="block16"]');
-  block().click();
+  const selectChange = async (id) => {
+    const button = find('[data-variant="' + id + '"]');
+    button.click();
+    await waitFor(
+      () =>
+        button.getAttribute("aria-pressed") === "true" &&
+        find('[data-selected="' + id + '"]') &&
+        find("[data-prediction]")?.textContent.trim() === cat.predictions[id],
+      "Frame and prediction for " + id,
+      3500,
+    );
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const pixels = (selector) => find(selector).getContext("2d").getImageData(0, 0, 224, 224).data;
+    const thumb = pixels('[data-variant="' + id + '"] canvas');
+    const input = pixels('[data-selected="' + id + '"] > canvas');
+    check(
+      thumb.every((value, i) => value === input[i]),
+      "Preview and thumbnail differ",
+    );
+  };
+  await selectChange("flip");
+  await selectChange("block16");
+  const slider = find('input[type="range"]');
+  const setter = Object.getOwnPropertyDescriptor(
+    frame.contentWindow.HTMLInputElement.prototype,
+    "value",
+  ).set;
+  setter.call(slider, "72");
+  slider.dispatchEvent(new frame.contentWindow.Event("input", { bubbles: true }));
   await waitFor(
     () =>
-      block()?.getAttribute("aria-pressed") === "true" && doc.body.innerText.includes("14 x 14"),
-    "Block selection",
+      slider.getAttribute("aria-valuetext") === "72% original" &&
+      find(".line").style.left === "72%",
+    "Wipe position",
     3000,
   );
+  find('[aria-label="Next change"]').click();
+  await waitFor(() => find('[data-selected="grayscale"]'), "Advance frame", 3000);
   find('[data-sample="coffee"]').click();
   const cup = await readRun("coffee");
   check(cat.label !== cup.label, "Both samples produced the same prediction");
