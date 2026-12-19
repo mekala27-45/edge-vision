@@ -5,11 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && npm test && vite build && node test/check-build.mjs",
     "preview": "vite preview --port 4173",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"index.html\"",
-    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"index.html\""
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"index.html\"",
+    "test": "tsc src/variants.ts src/stability.ts src/report.ts --target es2020 --module esnext --strict --skipLibCheck --outDir .test-build && node --test test/*.test.mjs",
+    "test:browser": "node test/browser.mjs",
+    "audit:report": "node test/audit.mjs"
   },
   "dependencies": {
     "onnxruntime-web": "1.20.1",
