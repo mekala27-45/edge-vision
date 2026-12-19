@@ -53,8 +53,17 @@ export function preprocess(image: CanvasImageSource): Float32Array {
   if (!ctx) throw new Error("2D canvas context unavailable");
   ctx.drawImage(image, 0, 0, SIZE, SIZE);
   const { data } = ctx.getImageData(0, 0, SIZE, SIZE); // RGBA, row-major
-  const out = new Float32Array(3 * SIZE * SIZE);
-  const plane = SIZE * SIZE;
+  return normalizeRGBA(data, SIZE);
+}
+
+// RGBA pixels (row-major, 0..255) to an ImageNet-normalized CHW tensor.
+// Alpha is dropped. Kept separate from the canvas so it can be tested in Node.
+export function normalizeRGBA(data: ArrayLike<number>, size: number): Float32Array {
+  const plane = size * size;
+  if (data.length !== plane * 4) {
+    throw new Error(`expected ${plane * 4} RGBA values, got ${data.length}`);
+  }
+  const out = new Float32Array(3 * plane);
   for (let i = 0; i < plane; i++) {
     for (let c = 0; c < 3; c++) {
       const v = data[i * 4 + c] / 255;
