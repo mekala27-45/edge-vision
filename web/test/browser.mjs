@@ -1,7 +1,8 @@
 // Run from web/ after npm run build. Only the CI server serves this harness.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
@@ -16,6 +17,8 @@ async function smoke() {
   async function waitFor(checkReady, name, timeout = 40000) {
     const until = Date.now() + timeout;
     while (!checkReady()) {
+      if (find('[role="alert"]'))
+        throw Error(name + " failed: " + find('[role="alert"]').textContent);
       if (Date.now() > until) throw Error(name + " timed out. " + doc.body.innerText.slice(-450));
       await new Promise((resolve) => setTimeout(resolve, 60));
     }
@@ -126,6 +129,7 @@ const profile = mkdtempSync(join(tmpdir(), "edgevision-"));
 const server = createServer();
 let chrome;
 let timer;
+let tail = "";
 try {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -163,6 +167,7 @@ try {
       "google-chrome",
       [
         "--headless",
+        "--enable-logging=stderr",
         "--disable-background-networking",
         "--no-first-run",
         "--window-size=1320,1200",
@@ -171,14 +176,16 @@ try {
       ],
       { stdio: ["ignore", "ignore", "pipe"] },
     );
-    let tail = "";
     chrome.stderr.on("data", (chunk) => {
-      tail = (tail + chunk).slice(-1000);
+      tail = (tail + chunk).slice(-3000);
     });
     chrome.once("error", reject);
     chrome.once("exit", (code) => reject(Error("Chrome stopped (" + code + "): " + tail)));
   });
   console.log("EdgeVision 1180px and 360px", JSON.stringify(runs));
+} catch (error) {
+  console.error("Browser check failed", error.message, tail);
+  throw error;
 } finally {
   clearTimeout(timer);
   server.close();
@@ -189,5 +196,8 @@ try {
     const force = setTimeout(() => chrome.kill("SIGKILL"), 3000);
     await stopped.finally(() => clearTimeout(force));
   }
-  rmSync(profile, { recursive: true, force: true, maxRetries: 4 });
+  // Some Chrome child processes flush their preferences after the parent exits.
+  await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 }).catch(
+    (error) => console.warn("Chrome profile cleanup:", error.code),
+  );
 }

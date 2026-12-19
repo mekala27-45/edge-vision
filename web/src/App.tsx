@@ -278,7 +278,8 @@ function Results({ pixels, report }: Outcome) {
         </div>
         <div>
           <strong>
-            {reference.label} moved from #1 to #{row.referenceRank}
+            {reference.label}{" "}
+            {row.retained ? "stayed at #1" : "moved from #1 to #" + row.referenceRank}
           </strong>
           <p>
             {percent(row.referenceProbability)} to {percent(row.currentProbability)} (
