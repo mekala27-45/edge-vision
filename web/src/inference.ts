@@ -25,10 +25,14 @@ export async function loadModel(modelUrl: string): Promise<void> {
   session = await ort.InferenceSession.create(modelUrl, { executionProviders: ["wasm"] });
 }
 
-// Normalize the same 224 × 224 RGB input shown in the comparison.
-export function normalize(data: Uint8ClampedArray): Float32Array {
-  const out = new Float32Array(3 * SIZE * SIZE);
-  const plane = SIZE * SIZE;
+// RGBA pixels (row-major, 0..255) to an ImageNet-normalized CHW tensor.
+// Alpha is dropped. Kept separate from the canvas so it can be tested in Node.
+export function normalizeRGBA(data: ArrayLike<number>, size: number): Float32Array {
+  const plane = size * size;
+  if (data.length !== plane * 4) {
+    throw new Error(`expected ${plane * 4} RGBA values, got ${data.length}`);
+  }
+  const out = new Float32Array(3 * plane);
   for (let i = 0; i < plane; i++) {
     for (let c = 0; c < 3; c++) {
       const v = data[i * 4 + c] / 255;

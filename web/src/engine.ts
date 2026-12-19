@@ -1,4 +1,4 @@
-import { loadModel, classify, normalize } from "./inference";
+import { loadModel, classify, normalizeRGBA } from "./inference";
 import { buildReport, type Sample } from "./report";
 import { perturb, variants } from "./variants";
 
@@ -21,7 +21,7 @@ self.onmessage = async ({ data: { sample, pixels, base } }: MessageEvent<Work>) 
     const labels = await (ready ??= initialize(base));
     const trials = [];
     for (const { id } of variants) {
-      const input = normalize(perturb(pixels, id));
+      const input = normalizeRGBA(perturb(pixels, id), 224);
       const { probabilities, latencyMs } = await classify(input, labels);
       trials.push({ id, probabilities, latencyMs });
       self.postMessage({ progress: trials.length });
