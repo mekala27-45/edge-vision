@@ -1,8 +1,8 @@
 <div align="center">
 
-# 📱 EdgeVision
+# EdgeVision
 
-**Real ImageNet classification running 100% in your browser — no server, no API, no GPU. A MobileNetV2 quantized to INT8 and executed client-side via ONNX Runtime Web (WASM).**
+**ImageNet classification that runs entirely in the browser, with no server, API or GPU. A MobileNetV2 quantized to INT8 and run client-side with ONNX Runtime Web (WASM).**
 
 [![CI](https://github.com/mekala27-45/edge-vision/actions/workflows/ci.yml/badge.svg)](https://github.com/mekala27-45/edge-vision/actions/workflows/ci.yml)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
@@ -10,22 +10,20 @@
 [![Vite](https://img.shields.io/badge/Vite-5-646cff.svg)](https://vitejs.dev/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-### ▶️ [**Live demo — classify an image in your browser**](https://mekala27-45.github.io/edge-vision/)
+[Live demo: classify an image in your browser](https://mekala27-45.github.io/edge-vision/)
 
 </div>
 
-> **The wow:** upload a photo and a 1000-class ImageNet model classifies it **entirely on your device** — the image never leaves the browser. The model is quantized from 14 MB to **3.9 MB** so it loads instantly, and the quantization is done the *right* way (static, per-channel, calibrated) with **measured** before/after numbers.
-
----
+Upload a photo and a 1000-class ImageNet model classifies it on your device. The image never leaves the browser. Static per-channel INT8 quantization, calibrated on real photos, shrinks the model from 14 MB to 3.9 MB, and the before and after numbers below are measured.
 
 ## What it demonstrates
 
-- **Model optimization for the edge.** Export MobileNetV2 → ONNX, then **static per-channel INT8 quantization** calibrated on real images. Rigorous before/after benchmarks below.
-- **Real client-side inference.** ONNX Runtime Web (WASM, single-threaded → no COOP/COEP headers needed) runs the model in the browser. Verified end-to-end: a random photo classifies in ~80 ms with coherent top-5 predictions.
-- **Deploy-anywhere.** A static bundle (model + WASM inlined) — hostable on Vercel / GitHub Pages / any CDN with zero backend.
-- **Two clean codebases, both checked.** A typed Python pipeline (`ruff`/`black`/`mypy`, pytest) and a typed React/TS app (`tsc`, Prettier, Vite build) — wired into one CI.
+- **Model optimization for the edge.** Export MobileNetV2 to ONNX, then apply static per-channel INT8 quantization calibrated on real images. Before and after benchmarks are below.
+- **Client-side inference.** ONNX Runtime Web runs the model in the browser on single-threaded WASM, so the host needs no COOP or COEP headers. A random photo classifies in about 80 ms with sensible top-5 predictions.
+- **Static hosting.** One static bundle with the model and WASM inlined. It runs on GitHub Pages, Vercel or any CDN with no backend.
+- **Two codebases, one CI.** A typed Python pipeline (ruff, black, mypy, pytest) and a typed React and TypeScript app (tsc, Prettier, Vite build).
 
-## Results — measured, honest
+## Results
 
 Static per-channel INT8 quantization, calibrated on 20 real photos, evaluated on 20 **held-out** photos. Latency is ONNX Runtime on CPU (native), averaged over 30 runs.
 
@@ -33,12 +31,12 @@ Static per-channel INT8 quantization, calibrated on 20 real photos, evaluated on
 |---|---:|---:|---:|
 | **Model size** | 13.99 MB | **3.90 MB** | **3.6× smaller** |
 | **Latency** (onnxruntime CPU) | 3.94 ms | **1.83 ms** | **2.15× faster** |
-| **Top-1 agreement** with FP32 | — | **90%** | — |
-| **Top-5 agreement** with FP32 | — | **92%** | — |
+| **Top-1 agreement** with FP32 | n/a | **90%** | n/a |
+| **Top-5 agreement** with FP32 | n/a | **92%** | n/a |
 
-**Why static, not dynamic, quantization?** MobileNetV2's depthwise-separable convolutions are quantization-sensitive. Dynamic quantization scored only **72%** top-1 agreement *and was slower*; switching to **static per-channel** quantization (with calibration) lifted agreement to **90%** and made INT8 **2.15× faster** — ONNX Runtime fuses the QDQ nodes into int8 kernels. That's the headline engineering decision, and it's measured, not assumed.
+**Why static rather than dynamic quantization?** MobileNetV2's depthwise-separable convolutions are sensitive to quantization. Dynamic quantization reached only **72%** top-1 agreement and ran slower. Static per-channel quantization with calibration raised agreement to **90%** and made INT8 **2.15× faster**, because ONNX Runtime fuses the QDQ nodes into int8 kernels.
 
-*In the browser (WASM, single-threaded) the same INT8 model runs at ~**80 ms/image** — slower than native onnxruntime, but it needs no server at all.*
+In the browser, on single-threaded WASM, the same INT8 model takes about **80 ms per image**. That is slower than native onnxruntime, but it needs no server.
 
 ## Architecture
 
@@ -56,7 +54,7 @@ See **[ARCHITECTURE.md](ARCHITECTURE.md)**.
 
 ## Quickstart
 
-**Build the model** (Docker — no host Python needed):
+**Build the model** with Docker, no local Python needed:
 
 ```bash
 cd model
@@ -96,9 +94,9 @@ PyTorch · torchvision · ONNX · ONNX Runtime (quantization) · React 18 · Typ
 
 ## Live demo
 
-**▶️ https://mekala27-45.github.io/edge-vision/** — deployed to GitHub Pages via the
+https://mekala27-45.github.io/edge-vision/ is deployed to GitHub Pages by the
 [`deploy-pages.yml`](.github/workflows/deploy-pages.yml) workflow. Everything runs
-client-side; there is no backend. Works on desktop and mobile.
+client-side, with no backend, on desktop and mobile.
 
 ## Attribution & license
 
