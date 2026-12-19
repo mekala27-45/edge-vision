@@ -1,184 +1,415 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { Reply, Work } from "./engine";
+import type { Benchmark } from "./inference";
+import type { Report, Sample } from "./report";
+import { variants, perturb } from "./variants";
 
-import {
-  type Benchmark,
-  classify,
-  loadBenchmark,
-  loadLabels,
-  loadModel,
-  type Prediction,
-  preprocess,
-} from "./inference";
+type Outcome = { pixels: Uint8ClampedArray; report: Report };
+const samples = [
+  { id: "chelsea", name: "Cat" },
+  { id: "coffee", name: "Coffee" },
+] as const;
 
-type Status = "loading" | "ready" | "error";
+const percent = (p: number) => (p > 0 && p < 0.0005 ? "<0.1%" : (100 * p).toFixed(1) + "%");
+const fixed = (v: number) => v.toFixed(3);
+const sourceName: Record<Sample, string> = {
+  coffee: "Coffee",
+  chelsea: "Cat",
+  local: "Your image",
+  random: "Random photo",
+};
 
-function loadImage(src: string, crossOrigin?: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    if (crossOrigin) img.crossOrigin = crossOrigin;
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("Could not load image"));
-    img.src = src;
-  });
+async function readPixels(sample: Sample, file?: File) {
+  if (file && (!/^image\/(jpeg|png|webp|avif)$/i.test(file.type) || file.size > 15 * 1024 * 1024))
+    throw new Error("Choose a JPEG, PNG, WebP or AVIF up to 15 MB.");
+  const img = new Image();
+  if (sample === "random") img.crossOrigin = "anonymous";
+  const url = file
+    ? URL.createObjectURL(file)
+    : sample === "random"
+      ? "https://picsum.photos/384?random=" + Date.now()
+      : "./samples/" + sample + ".png";
+  try {
+    img.src = url;
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 224;
+    const ctx = canvas.getContext("2d", { alpha: false });
+    if (!ctx) throw new Error();
+    ctx.drawImage(img, 0, 0, 224, 224);
+    return ctx.getImageData(0, 0, 224, 224).data;
+  } catch {
+    throw new Error(
+      sample === "random"
+        ? "The online photo is unavailable. Try a bundled sample."
+        : "Could not read this image. Try another photo.",
+    );
+  } finally {
+    if (file) URL.revokeObjectURL(url);
+  }
 }
 
 export default function App() {
-  const [status, setStatus] = useState<Status>("loading");
-  const [labels, setLabels] = useState<string[]>([]);
+  const [active, setActive] = useState<Sample>("chelsea");
+  const [result, setResult] = useState<Outcome | null>(null);
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState("");
   const [benchmark, setBenchmark] = useState<Benchmark | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
-  const [predictions, setPredictions] = useState<Prediction[]>([]);
-  const [latency, setLatency] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
-  const fileInput = useRef<HTMLInputElement>(null);
-
+  const worker = useRef<Worker | null>(null);
+  const job = useRef(0);
+  const file = useRef<HTMLInputElement>(null);
+  const timeout = useRef<number | undefined>(undefined);
+  function stop() {
+    ++job.current;
+    clearTimeout(timeout.current);
+    worker.current?.terminate();
+    worker.current = null;
+  }
+  async function run(sample: Sample, upload?: File) {
+    if (!result) stop();
+    const ticket = ++job.current;
+    setResult(null);
+    setProgress(0);
+    setError("");
+    setActive(sample);
+    function fail(message: string) {
+      if (ticket !== job.current) return;
+      stop();
+      setError(message);
+    }
+    timeout.current = window.setTimeout(
+      () => fail("This run took over a minute. Try again with a smaller image."),
+      60000,
+    );
+    let pixels: Uint8ClampedArray;
+    try {
+      pixels = await readPixels(sample, upload);
+    } catch (err) {
+      fail(err instanceof Error ? err.message : "Could not open the image.");
+      return;
+    }
+    if (ticket !== job.current) return;
+    try {
+      const engine = (worker.current ??= new Worker(new URL("./engine.ts", import.meta.url), {
+        type: "module",
+      }));
+      engine.onerror = () => fail("The inference worker stopped. Try a sample again.");
+      engine.onmessage = ({ data }: MessageEvent<Reply>) => {
+        if (ticket !== job.current) return;
+        if ("error" in data) fail(data.error);
+        else if ("progress" in data) setProgress(data.progress);
+        else {
+          clearTimeout(timeout.current);
+          setResult({ pixels, report: data.report });
+          engine.onmessage = null;
+        }
+      };
+      const request: Work = { sample, pixels, base: document.baseURI };
+      engine.postMessage(request);
+    } catch {
+      fail("This browser could not start the model. Try a browser with WebAssembly support.");
+    }
+  }
   useEffect(() => {
-    (async () => {
-      try {
-        const [, lbls, bench] = await Promise.all([loadModel(), loadLabels(), loadBenchmark()]);
-        setLabels(lbls);
-        setBenchmark(bench);
-        setStatus("ready");
-      } catch {
-        setStatus("error");
-      }
-    })();
+    void run("chelsea");
+    void fetch("./benchmark.json")
+      .then((r) => r.json())
+      .then(setBenchmark)
+      .catch(() => {});
+    return stop;
   }, []);
-
-  const run = useCallback(
-    async (img: HTMLImageElement, previewUrl: string) => {
-      setBusy(true);
-      setPreview(previewUrl);
-      try {
-        const { predictions: preds, latencyMs } = await classify(preprocess(img), labels);
-        setPredictions(preds);
-        setLatency(latencyMs);
-      } finally {
-        setBusy(false);
-      }
-    },
-    [labels],
-  );
-
-  const onFile = useCallback(
-    async (file: File) => {
-      const url = URL.createObjectURL(file);
-      await run(await loadImage(url), url);
-    },
-    [run],
-  );
-
-  const onRandom = useCallback(async () => {
-    const url = `https://picsum.photos/384?random=${Date.now()}`;
-    const img = await loadImage(url, "anonymous");
-    await run(img, url);
-  }, [run]);
-
   return (
-    <div className="app">
-      <header>
-        <h1>EdgeVision</h1>
-        <p className="tagline">
-          A quantized MobileNetV2 running <strong>100% in your browser</strong> — no server, no API,
-          no GPU.
-        </p>
-        <div className="chips">
-          <span className="chip">ONNX Runtime Web · WASM</span>
-          {benchmark && <span className="chip">INT8 · {benchmark.size_int8_mb.toFixed(1)} MB</span>}
-          {benchmark && (
-            <span className="chip accent">{benchmark.size_reduction_x}× smaller than FP32</span>
-          )}
-        </div>
+    <main>
+      <header className="mast">
+        <h1>
+          <svg
+            aria-hidden="true"
+            width="32"
+            height="32"
+            viewBox="0 0 32 32"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.8"
+          >
+            {[0, 60, 120, 180, 240, 300].map((turn) => (
+              <path key={turn} d="M 7 6 H 16 L 22 16" transform={"rotate(" + turn + " 16 16)"} />
+            ))}
+          </svg>{" "}
+          EdgeVision
+        </h1>
+        <span className="eyebrow">MobileNetV2 &nbsp; / &nbsp; INT8</span>
+        <a href="https://github.com/mekala27-45/edge-vision">Source ↗</a>
       </header>
-
-      {status === "loading" && <p className="status">Loading model…</p>}
-      {status === "error" && (
-        <p className="status error">Failed to load the model. Check your connection and reload.</p>
+      <div className="tools">
+        <div>
+          <h2>
+            Same photo, <em>different prediction?</em>
+          </h2>
+          <p>Pick a frame, then drag across the photo to compare.</p>
+        </div>
+        <nav aria-label="Image source">
+          {samples.map((s) => (
+            <button
+              key={s.id}
+              data-sample={s.id}
+              aria-pressed={s.id === active}
+              onClick={() => run(s.id)}
+            >
+              <img src={"./samples/" + s.id + ".png"} alt="" width="28" height="28" />
+              {s.name}
+            </button>
+          ))}
+          <button className="upload" onClick={() => file.current?.click()}>
+            Choose image
+          </button>
+          <input
+            type="file"
+            hidden
+            ref={file}
+            accept="image/png,image/jpeg,image/webp,image/avif"
+            onChange={(e) => {
+              const selected = e.target.files?.[0];
+              e.target.value = "";
+              if (selected) void run("local", selected);
+            }}
+          />
+          <button
+            className="plain"
+            title="Load a random photo from Picsum"
+            onClick={() => run("random")}
+          >
+            Picsum ↗
+          </button>
+        </nav>
+      </div>
+      {!result && !error && (
+        <div className="waiting" role="status">
+          <strong>
+            {progress
+              ? "Comparing predictions"
+              : "Preparing " + sourceName[active].toLowerCase() + " and model"}
+            …
+          </strong>
+          <progress max={9} value={progress} />
+          <p>{progress} of 9 predictions complete</p>
+          <button
+            onClick={() => {
+              stop();
+              setError("Run canceled. Select an image to start again.");
+            }}
+          >
+            Cancel
+          </button>
+        </div>
       )}
+      {error && (
+        <div className="waiting" role="alert">
+          <p>{error}</p>
+          <button onClick={() => run("chelsea")}>Try cat sample</button>
+        </div>
+      )}
+      {result && <Results {...result} />}
+      <p className="privacy">
+        Your image stays on this device. Picsum loads a random photo online. Exports include scores
+        and labels and omit the image and filename.
+      </p>
+      <details className="methods">
+        <summary>Model, measurements and limits</summary>
+        <p>
+          The browser resizes the photo to 224 × 224 pixels. Each trial starts with those pixels. A
+          Web Worker runs the same 1,000-class model nine times. The eight altered views are
+          correlated examples from one photo. Matching the first label measures consistency.
+          Accuracy requires labeled data.
+        </p>
+        <p>
+          Distribution shift uses Jensen-Shannon divergence across all 1,000 probabilities. Zero
+          bits means identical scores and one bit means disjoint distributions. Model timing covers
+          each inference call only. Browser, device and warm-up affect it.
+        </p>
+        {benchmark && (
+          <p>
+            In the separate CPU benchmark, quantization reduced the model from{" "}
+            {benchmark.size_fp32_mb.toFixed(2)} MB to {benchmark.size_int8_mb.toFixed(2)} MB. The
+            INT8 model agreed with the original model’s top choice on{" "}
+            {percent(benchmark.top1_agreement)} of 20 held-out photos. Mean latency changed from{" "}
+            {benchmark.latency_fp32_ms} to {benchmark.latency_int8_ms} ms.{" "}
+            <a href="./benchmark.json">Benchmark data</a>
+          </p>
+        )}
+        <p>
+          Sample photos from{" "}
+          <a href="https://scikit-image.org/docs/0.20.x/api/skimage.data.html">scikit-image</a>.
+          Chelsea by Stefan van der Walt and coffee by Rachel Michetti, both CC0.
+        </p>
+      </details>
+    </main>
+  );
+}
 
-      {status === "ready" && (
-        <>
-          <section className="controls">
-            <button className="primary" onClick={() => fileInput.current?.click()} disabled={busy}>
-              Upload an image
-            </button>
-            <button onClick={onRandom} disabled={busy}>
-              🎲 Random photo
-            </button>
-            <input
-              ref={fileInput}
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])}
-            />
-          </section>
-
-          <section className="result">
-            <div className="preview">
-              {preview ? (
-                <img src={preview} alt="input" />
-              ) : (
-                <div className="placeholder">Upload or generate an image to classify</div>
-              )}
-            </div>
-
-            <div className="predictions">
-              {busy && <p className="status">Running inference…</p>}
-              {!busy &&
-                predictions.map((p) => (
-                  <div className="pred" key={p.index}>
-                    <div className="pred-row">
-                      <span className="pred-label">{p.label}</span>
-                      <span className="pred-prob">{(p.prob * 100).toFixed(1)}%</span>
-                    </div>
-                    <div className="bar">
-                      <div className="bar-fill" style={{ width: `${p.prob * 100}%` }} />
-                    </div>
-                  </div>
-                ))}
-              {latency !== null && !busy && (
-                <p className="latency">Inference: {latency.toFixed(1)} ms (in-browser)</p>
-              )}
-            </div>
-          </section>
-
-          {benchmark && (
-            <section className="benchmark">
-              <h2>Measured optimization</h2>
-              <div className="stats">
-                <Stat value={`${benchmark.size_reduction_x}×`} label="smaller" />
-                <Stat
-                  value={`${(benchmark.latency_fp32_ms / benchmark.latency_int8_ms).toFixed(1)}×`}
-                  label="faster (CPU)"
-                />
-                <Stat
-                  value={`${(benchmark.top1_agreement * 100).toFixed(0)}%`}
-                  label="top-1 agreement"
-                />
+function Results({ pixels, report }: Outcome) {
+  const { reference, changes, summary } = report;
+  const [selected, select] = useState(() =>
+    changes.reduce((max, row, i) => (row.divergence > changes[max].divergence ? i : max), 0),
+  );
+  const [download, setDownload] = useState("");
+  useEffect(() => {
+    const blob = URL.createObjectURL(
+      new Blob([JSON.stringify(report)], { type: "application/json" }),
+    );
+    setDownload(blob);
+    return () => URL.revokeObjectURL(blob);
+  }, [report]);
+  const row = changes[selected];
+  const variant = variants[selected + 1];
+  const [split, setSplit] = useState(48);
+  const [showBase, setShowBase] = useState(false);
+  const film = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const strip = film.current;
+    const active = strip?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!strip || !active) return;
+    strip.scrollLeft = active.offsetLeft + (active.offsetWidth - strip.clientWidth) / 2;
+  }, [selected]);
+  const scores = showBase ? reference : row;
+  const step = (offset: number) => select((i) => (i + offset + changes.length) % changes.length);
+  return (
+    <div data-complete={report.sample}>
+      <div className="bench">
+        <section className="viewer" aria-label="Image comparison">
+          <div className="mat">
+            <div className="reveal" data-selected={row.id}>
+              <Frame id={row.id} pixels={pixels} caption={variant.label} />
+              <div className="under" style={{ clipPath: "inset(0 " + (100 - split) + "% 0 0)" }}>
+                <Frame id="original" pixels={pixels} caption="Original" />
               </div>
-              <p className="note">
-                FP32 {benchmark.size_fp32_mb.toFixed(1)} MB → INT8{" "}
-                {benchmark.size_int8_mb.toFixed(1)} MB · static per-channel quantization, calibrated
-                on real images.
-              </p>
-            </section>
-          )}
-        </>
-      )}
-
-      <footer>
-        MobileNetV2 (ImageNet-1k) · exported to ONNX, quantized to INT8 · runs client-side.
-      </footer>
+              <div className="caption">
+                <span>Original</span>
+                <span>{variant.label}</span>
+              </div>
+              <i className="line" aria-hidden style={{ left: split + "%" }}>
+                <b>‹ ›</b>
+              </i>
+              <input
+                aria-label="Reveal original photo"
+                type="range"
+                min="0"
+                max="100"
+                value={split}
+                aria-valuetext={split + "% original"}
+                onChange={(e) => setSplit(Number(e.target.value))}
+              />
+            </div>
+          </div>
+          <div className="transport">
+            <button aria-label="Previous change" onClick={() => step(-1)}>
+              ←
+            </button>
+            <span>0{selected + 1} / 08</span>
+            <button aria-label="Next change" onClick={() => step(1)}>
+              →
+            </button>
+            <button onClick={() => setSplit(50)}>Recenter</button>
+          </div>
+          <div className="film" ref={film} aria-label="Eight image changes" role="group">
+            {changes.map((item, i) => (
+              <button
+                key={item.id}
+                data-variant={item.id}
+                aria-pressed={selected === i}
+                onClick={() => select(i)}
+              >
+                <Frame id={item.id} pixels={pixels} />
+                <span>{variants[i + 1].label}</span>
+                <span className={item.retained ? "same" : "changed"}>
+                  {item.retained ? "Held" : "Changed"}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+        <section className="inspect" aria-label="Prediction details">
+          <div className="summary" aria-live="polite">
+            <div className="eyebrow">
+              {variant.label} · {row.retained ? "Same label" : "New label"}
+            </div>
+            <h3 data-prediction={row.winner}>{row.label}</h3>
+            <p>{variant.detail}</p>
+            <p className="reading">
+              <strong>{reference.label}</strong>{" "}
+              {row.retained ? "stayed at #1" : "dropped to #" + row.referenceRank}. Its score went
+              from <strong>{percent(row.referenceProbability)}</strong> to{" "}
+              <strong>{percent(row.currentProbability)}</strong>.
+            </p>
+          </div>
+          <div className="switch" role="group" aria-label="Show top five for">
+            <button aria-pressed={!showBase} onClick={() => setShowBase(false)}>
+              Changed image
+            </button>
+            <button aria-pressed={showBase} onClick={() => setShowBase(true)}>
+              Original
+            </button>
+            <small>{scores.latencyMs.toFixed(1)} ms</small>
+          </div>
+          <ol aria-label={showBase ? "Original top five" : "Changed image top five"}>
+            {scores.top5.map((p) => (
+              <li key={p.index}>
+                <div>
+                  <span>{p.label}</span>
+                  <span>{percent(p.score)}</span>
+                </div>
+                <div className="track">
+                  <i style={{ width: 100 * p.score + "%" }} />
+                </div>
+              </li>
+            ))}
+          </ol>
+          <p className="pair-note">
+            {row.top5Overlap} of 5 labels overlap · {fixed(row.divergence)} bits of shift
+          </p>
+          <div className="roll">
+            <div className="eyebrow">All eight changes</div>
+            <p>
+              <strong>{summary.retained} of 8</strong> kept the first label. It stayed in the top
+              five in <strong>{summary.top5Survived} of 8</strong>.
+            </p>
+            <p>Mean shift across 1,000 classes · {fixed(summary.meanDivergence)} bits</p>
+            {download && (
+              <a download="edgevision.json" href={download}>
+                Export scores ↓
+              </a>
+            )}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }
 
-function Stat({ value, label }: { value: string; label: string }) {
+function Frame({
+  pixels,
+  id,
+  caption,
+}: {
+  pixels: Uint8ClampedArray;
+  id: string;
+  caption?: string;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const ctx = canvas.current?.getContext("2d");
+    if (!ctx) return;
+    const frame = ctx.createImageData(224, 224);
+    frame.data.set(perturb(pixels, id));
+    ctx.putImageData(frame, 0, 0);
+  }, [pixels, id]);
   return (
-    <div className="stat">
-      <div className="stat-value">{value}</div>
-      <div className="stat-label">{label}</div>
-    </div>
+    <canvas
+      width={224}
+      height={224}
+      ref={canvas}
+      role={caption ? "img" : undefined}
+      aria-label={caption}
+      aria-hidden={!caption}
+    />
   );
 }
