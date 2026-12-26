@@ -61,6 +61,14 @@ async function smoke() {
       Math.abs(summary.meanDivergence - mean) < 1e-6 && mean > 0,
       "Wrong or empty distribution shift",
     );
+    const meters = [...doc.querySelectorAll("button[data-shift]")];
+    check(meters.length === changes.length, "Missing shift bars");
+    for (const row of changes) {
+      const meter = meters.find((m) => m.dataset.shift === row.id);
+      check(meter?.lastElementChild.textContent === row.divergence.toFixed(3), "Wrong shift");
+      const width = parseFloat(meter.querySelector("i").style.width);
+      check(Math.abs(width - row.divergence * 100) < 0.001, "Wrong shift scale");
+    }
     for (const width of [1180, 360]) {
       frame.width = String(width);
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -101,8 +109,14 @@ async function smoke() {
       "Preview and thumbnail differ",
     );
   };
+  find('[data-shift="flip"]').click();
+  await waitFor(
+    () => find('[data-selected="flip"]') && find('[data-variant="flip"][aria-pressed="true"]'),
+    "Shift bar selects the matching frame",
+  );
   await selectChange("flip");
   await selectChange("block16");
+  check(find('[data-shift="block16"][aria-pressed="true"]'), "Film selection updates chart");
   const slider = find('input[type="range"]');
   const setter = Object.getOwnPropertyDescriptor(
     frame.contentWindow.HTMLInputElement.prototype,
