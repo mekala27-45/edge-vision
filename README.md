@@ -14,7 +14,8 @@
 
 1. Select **Cat** and choose **14 × 14** in the strip below the photo. Drag the divider or use the arrow keys on the slider to reveal the original.
 2. Switch between **Changed image** and **Original** to compare the five highest scores. Try **Center covered** and check whether the first label survives.
-3. Choose **Coffee** or a local image. The browser runs nine predictions in a worker and opens the frame with the largest distribution shift. Export the scores to inspect every class.
+3. Compare all eight bars under **Prediction shift**. Each bar uses the same 0–1 bit scale for Jensen-Shannon divergence over all 1,000 classes. Select a bar to inspect the edit. A large shift can occur even when the top label stays the same.
+4. Choose **Coffee** or a local image. The browser runs nine predictions in a worker and opens the frame with the largest distribution shift. Export the scores to inspect every class.
 
 Each run starts from one 224 × 224 input. The eight changes cover two levels of dimming, two levels of resolution loss, grayscale, mirroring, a central mask and seeded noise. The original is excluded from the eight-trial summary.
 

@@ -479,3 +479,43 @@ progress {
     grid-template-columns: 1fr 1fr;
   }
 }
+.shifts {
+  border-top: 1px solid var(--line);
+  padding: 16px;
+}
+.shifts p {
+  margin: 6px 0 12px;
+  font-size: 0.85rem;
+}
+.meters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px), 1fr));
+  gap: 4px 16px;
+}
+.meters button {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 100px 1fr auto;
+  gap: 9px;
+  padding: 6px;
+  font-size: 0.83rem;
+  text-align: left;
+  color: var(--ink);
+}
+.meters button[aria-pressed="true"] {
+  color: var(--gold);
+  background: #302b1e;
+  box-shadow: inset 3px 0 var(--gold);
+}
+.meters button span:last-child {
+  font-family: var(--mono);
+}
+.scale {
+  height: 8px;
+  background: var(--line);
+}
+.scale i {
+  display: block;
+  height: 100%;
+  background: currentColor;
+}

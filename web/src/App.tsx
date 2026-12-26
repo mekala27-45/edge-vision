@@ -326,6 +326,31 @@ function Results({ pixels, report }: Outcome) {
               </button>
             ))}
           </div>
+          <div className="shifts" role="group" aria-label="Compare prediction shifts">
+            <div className="eyebrow">Prediction shift · 0 to 1 bit</div>
+            <p>Choose a bar to inspect the photo. Longer bars mean a larger change in scores.</p>
+            <div className="meters">
+              {changes.map((item, i) => (
+                <button
+                  key={item.id}
+                  data-shift={item.id}
+                  aria-pressed={selected === i}
+                  onClick={(event) => {
+                    select(i);
+                    if (event.detail > 0) {
+                      film.current?.parentElement?.scrollIntoView({ block: "start" });
+                    }
+                  }}
+                >
+                  <span>{variants[i + 1].label}</span>
+                  <span className="scale" aria-hidden>
+                    <i style={{ width: 100 * item.divergence + "%" }} />
+                  </span>
+                  <span>{fixed(item.divergence)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
         </section>
         <section className="inspect" aria-label="Prediction details">
           <div className="summary" aria-live="polite">
